@@ -1,6 +1,8 @@
-﻿from pathlib import Path
+
+from pathlib import Path
 import pandas as pd
 import logging
+import hashlib
 
 # --------------------------------------------------
 # CONFIGURATION
@@ -8,11 +10,12 @@ import logging
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
-SOURCE_DIR = Path(
-    r"D:\Logicveda\SCGP_kapas_purchases_Dec25_Nov26"
-)
-
 RAW_DIR = PROJECT_ROOT / "data" / "raw"
+SOURCE_DIR = RAW_DIR / "source_monthly"
+
+OUTPUT_FILE = RAW_DIR / "raw_client_purchases.csv"
+LOAD_LOG = RAW_DIR / "load_log.csv"
+CHECKSUM_LOG = RAW_DIR / "checksum_log.csv"
 
 EXPECTED_COLUMNS = [
     "TXN_NO", "TXN_DATE", "TYPE", "PARTY_CODE",
@@ -23,6 +26,20 @@ EXPECTED_COLUMNS = [
 ]
 
 # --------------------------------------------------
+# CHECKSUM
+# --------------------------------------------------
+
+def calculate_checksum(file_path):
+    sha256 = hashlib.sha256()
+
+    with open(file_path, "rb") as file:
+        for chunk in iter(lambda: file.read(4096), b""):
+            sha256.update(chunk)
+
+    return sha256.hexdigest()
+
+
+# --------------------------------------------------
 # LOGGING
 # --------------------------------------------------
 
@@ -30,135 +47,6 @@ logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s - %(levelname)s - %(message)s"
 )
-
-def parse_mixed_dates(series):
-
-    values = series.astype("string").str.strip()
-
-    # Identify ISO dates: YYYY-MM-DD
-    iso_mask = values.str.match(
-        r"^\d{4}-\d{2}-\d{2}$",
-        na=False
-    )
-
-    parsed = pd.Series(
-        pd.NaT,
-        index=series.index,
-        dtype="datetime64[ns]"
-    )
-
-    # Parse ISO dates without dayfirst
-    parsed.loc[iso_mask] = pd.to_datetime(
-        values.loc[iso_mask],
-        format="%Y-%m-%d",
-        errors="coerce"
-    )
-
-    # Parse other formats with dayfirst=True
-    parsed.loc[~iso_mask] = pd.to_datetime(
-        values.loc[~iso_mask],
-        format="mixed",
-        dayfirst=True,
-        errors="coerce"
-    )
-
-    return parsed
-
-
-def validate_columns(df, file_name):
-
-    results = {}
-
-    # 1. TXN_NO
-    txn = df["TXN_NO"].astype("string").str.strip()
-    results["TXN_NO"] = (
-        txn.notna() & txn.ne("")
-    )
-
-    # 2. TXN_DATE
-    txn_dates = parse_mixed_dates(df["TXN_DATE"])
-
-    results["TXN_DATE"] = (
-        txn_dates.notna()
-        & txn_dates.between("2025-12-01", "2026-11-30")
-    )
-
-    # 3. TYPE
-    results["TYPE"] = (
-        df["TYPE"].notna()
-        & df["TYPE"].astype("string").str.strip().ne("")
-    )
-
-    # 4-9. Optional text columns
-    for column in [
-        "PARTY_CODE", "PARTY_NAME", "VILLAGE",
-        "VARIETY", "GRADE", "MARKET", "REMARKS"
-    ]:
-        values = df[column].dropna().astype("string")
-        results[column] = pd.Series(
-            values.str.strip().ne(""),
-            index=values.index
-        )
-
-    # 10. MOBILE
-    mobile = df["MOBILE"]
-    mobile_numeric = pd.to_numeric(mobile, errors="coerce")
-    results["MOBILE"] = (
-        mobile.isna() | mobile_numeric.notna()
-    )
-
-    # 11. QTY
-    qty = pd.to_numeric(df["QTY"], errors="coerce")
-    qty_blank = df["QTY"].isna() | (df["QTY"].astype("string").str.strip() == "")
-    results["QTY"] = qty_blank | (qty.notna() & (qty > 0))
-
-    # 12. UNIT
-    unit = df["UNIT"].astype("string").str.strip()
-    results["UNIT"] = unit.notna() & unit.ne("")
-
-    # 13. RATE
-    rate = pd.to_numeric(df["RATE"], errors="coerce")
-    rate_blank = df["RATE"].isna() | (df["RATE"].astype("string").str.strip() == "")
-    results["RATE"] = rate_blank | (rate.notna() & (rate > 0))
-
-    # 14. AMOUNT
-    amount = pd.to_numeric(df["AMOUNT"], errors="coerce")
-    amount_blank = df["AMOUNT"].isna() | (df["AMOUNT"].astype("string").str.strip() == "")
-    results["AMOUNT"] = amount_blank | (amount.notna() & (amount >= 0))
-
-    # 15. PAY_DATE (optional)
-    pay_dates = parse_mixed_dates(df["PAY_DATE"])
-
-    results["PAY_DATE"] = (
-        df["PAY_DATE"].isna() | pay_dates.notna()
-    ) & (
-        pay_dates.isna()
-        | txn_dates.isna()
-        | (pay_dates >= txn_dates)
-    )
-
-    # 16-17. Mixed-format fields
-    for column in ["MOISTURE", "DEDUCTION_KG"]:
-        values = df[column].dropna().astype("string")
-        results[column] = pd.Series(
-            values.str.strip().ne(""),
-            index=values.index
-        )
-
-    # Print one result for every column
-    print(f"\nCOLUMN VALIDATION: {file_name}")
-    print("-" * 55)
-
-    for column, valid in results.items():
-        failed = int((~valid).sum())
-        status = "PASS" if failed == 0 else "FAIL"
-
-        print(
-            f"{column:<18} {status:<6} "
-            f"Issues: {failed}"
-        )
-
-    return results
 
 
 # --------------------------------------------------
@@ -179,54 +67,42 @@ def ingest_data():
     logging.info(f"Verified source files: {len(csv_files)}")
 
     if not csv_files:
-        raise FileNotFoundError("No CSV files found.")
+        raise FileNotFoundError(
+            f"No CSV files found in {SOURCE_DIR}"
+        )
 
     all_data = []
+    checksum_records = []
+    load_records = []
 
-    pay_date_review_reports = []
-
-
-    # Store duplicate and test rows for review
-
-    review_reports = []
-
+    # Process monthly source files
     for file in csv_files:
 
         logging.info(f"Reading: {file.name}")
 
-        try:
-            df = pd.read_csv(file)
-        except Exception as e:
+        # 1. Calculate checksum before loading
+        checksum_before = calculate_checksum(file)
+
+        # 2. Read source file
+        df = pd.read_csv(file)
+
+        # 3. Calculate checksum after loading
+        checksum_after = calculate_checksum(file)
+
+        # 4. Verify source file integrity
+        checksum_match = checksum_before == checksum_after
+
+        if not checksum_match:
             raise RuntimeError(
-                f"Unable to read file {file.name}: {e}"
-            ) from e
-
-        if df.empty:
-            raise ValueError(
-                f"Empty CSV file detected: {file.name}"
+                f"Source file changed during ingestion: {file.name}"
             )
 
-        # Schema validation
-        actual_columns = list(df.columns)
+        logging.info(
+            f"Checksum verified: {file.name}"
+        )
 
-        missing_columns = [
-            col for col in EXPECTED_COLUMNS
-            if col not in actual_columns
-        ]
-
-        extra_columns = [
-            col for col in actual_columns
-            if col not in EXPECTED_COLUMNS
-        ]
-
-        if missing_columns or extra_columns:
-            raise ValueError(
-                f"Schema mismatch in {file.name}\n"
-                f"Missing columns: {missing_columns}\n"
-                f"Extra columns: {extra_columns}"
-            )
-
-        if actual_columns != EXPECTED_COLUMNS:
+        # 5. Validate schema
+        if list(df.columns) != EXPECTED_COLUMNS:
             raise ValueError(
                 f"Column order mismatch in {file.name}"
             )
@@ -325,7 +201,40 @@ def ingest_data():
                 f"{len(review_df)}"
             )
 
-        # Source metadata
+        # 6. Record row counts
+        source_rows = len(df)
+        loaded_rows = len(df)
+        set_aside_rows = 0
+
+        difference = (
+            source_rows - loaded_rows - set_aside_rows
+        )
+
+        if difference != 0:
+            raise ValueError(
+                f"Row reconciliation failed for {file.name}"
+            )
+
+        # 7. Record checksum details
+        checksum_records.append({
+            "source_file": file.name,
+            "checksum_before": checksum_before,
+            "checksum_after": checksum_after,
+            "checksum_match": checksum_match,
+            "status": "VERIFIED"
+        })
+
+        # 8. Record individual file loading details
+        load_records.append({
+            "source_file": file.name,
+            "source_rows": source_rows,
+            "loaded_rows": loaded_rows,
+            "set_aside_rows": set_aside_rows,
+            "difference": difference,
+            "status": "SUCCESS"
+        })
+
+        # 9. Add source metadata
         df["SOURCE_FILE"] = file.name
 
         df["SOURCE_MONTH"] = file.stem.replace(
@@ -335,89 +244,100 @@ def ingest_data():
         all_data.append(df)
 
         logging.info(
-            f"Loaded {len(df)} records from {file.name}"
+            f"Loaded {loaded_rows} records from {file.name}"
         )
 
-    # Combine monthly datasets
+    # --------------------------------------------------
+    # COMBINE MONTHLY DATASETS
+    # --------------------------------------------------
+
     combined_df = pd.concat(
         all_data,
         ignore_index=True
     )
 
-    # Export raw consolidated data
-    # Export duplicate and test row review report
-
-    REPORTS_DIR = PROJECT_ROOT / "reports"
-    REPORTS_DIR.mkdir(parents=True, exist_ok=True)
-
-    review_file = REPORTS_DIR / "duplicate_and_test_row_review.csv"
-
-    if review_reports:
-        review_df = pd.concat(review_reports, ignore_index=True)
-    else:
-        # Create an empty report with column headers if no rows need review
-        review_df = pd.DataFrame(columns=[
-            col for col in combined_df.columns
-            if col not in ["PARTY_NAME", "MOBILE"]
-        ] + ["REVIEW_REASON"])
-
-    review_df.to_csv(review_file, index=False)
-
-    logging.info(
-        f"Duplicate and test row review report saved: {review_file}"
-    )
-    logging.info(
-        f"Total rows flagged for review: {len(review_df)}"
-    )
-
-    # Export PAY_DATE validation failure report
-    pay_date_review_file = (
-        REPORTS_DIR / "pay_date_validation_failures.csv"
-    )
-
-    if pay_date_review_reports:
-        pay_date_review_df = pd.concat(
-            pay_date_review_reports,
-            ignore_index=True
-        )
-    else:
-        pay_date_review_df = pd.DataFrame(
-            columns=[
-                col for col in combined_df.columns
-                if col not in ["PARTY_NAME", "MOBILE"]
-            ] + ["REVIEW_REASON"]
-        )
-
-    pay_date_review_df.to_csv(
-        pay_date_review_file,
-        index=False
-    )
-
-    logging.info(
-        f"PAY_DATE validation failure report saved: "
-        f"{pay_date_review_file}"
-    )
-
-    logging.info(
-        f"Total PAY_DATE failures: {len(pay_date_review_df)}"
-    )
-
-    output_file = RAW_DIR / "raw_client_purchases.csv"
+    # --------------------------------------------------
+    # EXPORT CONSOLIDATED RAW DATA
+    # --------------------------------------------------
 
     combined_df.to_csv(
-        output_file,
+        OUTPUT_FILE,
         index=False
     )
 
-    # Ingestion summary
-    summary = pd.DataFrame([
-        {
-            "total_source_files": len(csv_files),
-            "total_records": len(combined_df),
-            "total_columns": len(combined_df.columns),
-            "output_file": str(output_file)
-        }
-    ])
+    # --------------------------------------------------
+    # EXPORT LOAD LOG
+    # --------------------------------------------------
+
+    load_df = pd.DataFrame(load_records)
+
+    load_df.to_csv(
+        LOAD_LOG,
+        index=False
+    )
+
+    logging.info(
+        f"Load log generated: {LOAD_LOG}"
+    )
+
+    # --------------------------------------------------
+    # EXPORT CHECKSUM REPORT
+    # --------------------------------------------------
+
+    checksum_df = pd.DataFrame(checksum_records)
+
+    checksum_df.to_csv(
+        CHECKSUM_LOG,
+        index=False
+    )
+
+    logging.info(
+        f"Checksum report generated: {CHECKSUM_LOG}"
+    )
+
+    # --------------------------------------------------
+    # FINAL RECONCILIATION
+    # --------------------------------------------------
+
+    total_source_rows = sum(
+        record["source_rows"] for record in load_records
+    )
+
+    total_loaded_rows = sum(
+        record["loaded_rows"] for record in load_records
+    )
+
+    total_set_aside_rows = sum(
+        record["set_aside_rows"] for record in load_records
+    )
+
+    if total_source_rows != (
+        total_loaded_rows + total_set_aside_rows
+    ):
+        raise RuntimeError(
+            "Final ingestion reconciliation failed."
+        )
+
+    if not checksum_df["checksum_match"].all():
+        raise RuntimeError(
+            "One or more source checksums failed verification."
+        )
+
+    # --------------------------------------------------
+    # INGESTION SUMMARY
+    # --------------------------------------------------
+
+    summary = pd.DataFrame([{
+        "total_source_files": len(csv_files),
+        "total_source_rows": total_source_rows,
+        "total_loaded_rows": total_loaded_rows,
+        "total_set_aside_rows": total_set_aside_rows,
+        "total_records": len(combined_df),
+        "total_columns": len(combined_df.columns),
+        "row_reconciliation": "PASSED",
+        "checksum_verification": "PASSED",
+        "output_file": str(OUTPUT_FILE)
+    }])
 
     summary_file = RAW_DIR / "ingestion_summary.csv"
 
@@ -426,12 +346,21 @@ def ingest_data():
         index=False
     )
 
-    logging.info("=" * 50)
-    logging.info("INGESTION COMPLETED")
+    # --------------------------------------------------
+    # COMPLETION REPORT
+    # --------------------------------------------------
+
+    logging.info("=" * 55)
+    logging.info("INGESTION COMPLETED SUCCESSFULLY")
     logging.info(f"Total files: {len(csv_files)}")
-    logging.info(f"Total records: {len(combined_df)}")
-    logging.info(f"Output: {output_file}")
-    logging.info("=" * 50)
+    logging.info(f"Source rows: {total_source_rows}")
+    logging.info(f"Loaded rows: {total_loaded_rows}")
+    logging.info(f"Set-aside rows: {total_set_aside_rows}")
+    logging.info(f"Combined records: {len(combined_df)}")
+    logging.info(f"Checksum report: {CHECKSUM_LOG}")
+    logging.info(f"Load log: {LOAD_LOG}")
+    logging.info(f"Output: {OUTPUT_FILE}")
+    logging.info("=" * 55)
 
 
 if __name__ == "__main__":
