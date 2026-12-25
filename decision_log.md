@@ -2,8 +2,8 @@
 
 **Project:** HarvestIQ – Cotton Procurement Analytics  
 **Release:** 1.0  
-**Last Updated:** 17 December 2026  
-**Decision Source:** Client clarification received from Hetal Patel on 17 December 2026.
+**Last Updated:** 21 December 2026  
+**Decision Source:** Client clarification received from Hetal Patel on 17 December 2026 and change request discussion on 21 December 2026.
 
 ## 1. Confirmed Business Decisions
 
@@ -48,13 +48,13 @@ The following items require further clarification and must not be treated as con
 
 | ID | Pending Decision | Status |
 |---|---|---|
-| P-01 | 12% standard moisture comparison basis | Confirmed |
 | P-02 | Exact moisture-based rate-normalization formula | Pending |
 | P-03 | Interpretation of the ₹3,000 rate threshold | Pending |
 | P-04 | Selection of modal or grade-specific APMC prices | Pending |
 | P-05 | Treatment of conflicting repeated transaction IDs | Pending |
 | P-06 | Equivalence of Purchase, PUR and Kapas Kharidi | Pending |
 | P-07 | Treatment of missing payment dates | Pending |
+| P-08 (closes P-01) | 12% moisture basis: lots above 12% are flagged as high-moisture with deduction calculated on excess above 12% (12% lot = 0% deduction; worked example: 14% lot on 100 quintals gross = 2% excess -> 2 quintals deduction, 98 quintals net); 7:30 AM cut-off, 9:00 AM notice if late, and no sheet will show a price comparison built on incomplete data | Pending |
 
 ## 3. Implementation Guidelines
 
