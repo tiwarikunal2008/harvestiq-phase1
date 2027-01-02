@@ -1,0 +1,14 @@
+[
+  { "month": "2025-12", "month_index": 1, "source_rows": 0, "loaded_rows": 0, "corrected_rows": 0, "excluded_rows": 0, "reconciliation_diff": 0, "validation_status": "PENDING_DATA" },
+  { "month": "2026-01", "month_index": 2, "source_rows": 0, "loaded_rows": 0, "corrected_rows": 0, "excluded_rows": 0, "reconciliation_diff": 0, "validation_status": "PENDING_DATA" },
+  { "month": "2026-02", "month_index": 3, "source_rows": 0, "loaded_rows": 0, "corrected_rows": 0, "excluded_rows": 0, "reconciliation_diff": 0, "validation_status": "PENDING_DATA" },
+  { "month": "2026-03", "month_index": 4, "source_rows": 0, "loaded_rows": 0, "corrected_rows": 0, "excluded_rows": 0, "reconciliation_diff": 0, "validation_status": "PENDING_DATA" },
+  { "month": "2026-04", "month_index": 5, "source_rows": 0, "loaded_rows": 0, "corrected_rows": 0, "excluded_rows": 0, "reconciliation_diff": 0, "validation_status": "PENDING_DATA" },
+  { "month": "2026-05", "month_index": 6, "source_rows": 0, "loaded_rows": 0, "corrected_rows": 0, "excluded_rows": 0, "reconciliation_diff": 0, "validation_status": "PENDING_DATA" },
+  { "month": "2026-06", "month_index": 7, "source_rows": 0, "loaded_rows": 0, "corrected_rows": 0, "excluded_rows": 0, "reconciliation_diff": 0, "validation_status": "PENDING_DATA" },
+  { "month": "2026-07", "month_index": 8, "source_rows": 0, "loaded_rows": 0, "corrected_rows": 0, "excluded_rows": 0, "reconciliation_diff": 0, "validation_status": "PENDING_DATA" },
+  { "month": "2026-08", "month_index": 9, "source_rows": 0, "loaded_rows": 0, "corrected_rows": 0, "excluded_rows": 0, "reconciliation_diff": 0, "validation_status": "PENDING_DATA" },
+  { "month": "2026-09", "month_index": 10, "source_rows": 0, "loaded_rows": 0, "corrected_rows": 0, "excluded_rows": 0, "reconciliation_diff": 0, "validation_status": "PENDING_DATA" },
+  { "month": "2026-10", "month_index": 11, "source_rows": 0, "loaded_rows": 0, "corrected_rows": 0, "excluded_rows": 0, "reconciliation_diff": 0, "validation_status": "PENDING_DATA" },
+  { "month": "2026-11", "month_index": 12, "source_rows": 0, "loaded_rows": 0, "corrected_rows": 0, "excluded_rows": 0, "reconciliation_diff": 0, "validation_status": "PENDING_DATA" }
+]
