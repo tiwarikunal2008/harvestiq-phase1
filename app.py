@@ -43,14 +43,28 @@ else:
     st.subheader("12-Month Run Logs")
     files = sorted(log_dir.glob("*.json")) if log_dir.exists() else []
     if not files:
-        st.warning("No logs found in reports/run_logs/. Add month_01.json to month_12.json.")
+        st.warning("No logs found in reports/run_logs/. Add all_months_run_log.json or month_01.json to month_12.json.")
     else:
         rows = []
+        loaded_logs = []
         for f in files:
-            data = json.loads(f.read_text(encoding="utf-8"))
-            rows.append(data)
-        df = pd.DataFrame(rows)
-        st.dataframe(df, use_container_width=True)
-        for f, data in zip(files, rows):
-            with st.expander(f.name):
+            try:
+                data = json.loads(f.read_text(encoding="utf-8"))
+            except json.JSONDecodeError as exc:
+                st.error(f"Invalid JSON in {f.name}: {exc}")
+                continue
+            loaded_logs.append((f.name, data))
+            if isinstance(data, list):
+                rows.extend([item for item in data if isinstance(item, dict)])
+            elif isinstance(data, dict):
+                rows.append(data)
+
+        if rows:
+            df = pd.DataFrame(rows)
+            st.dataframe(df, use_container_width=True)
+        else:
+            st.info("Run log JSON files found, but no structured records to display.")
+
+        for name, data in loaded_logs:
+            with st.expander(name):
                 st.json(data)
